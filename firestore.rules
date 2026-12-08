@@ -1,0 +1,202 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.matches('^[0-9]{6}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 40 &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.gamesPlayed is int && data.gamesPlayed >= 0 &&
+             data.gamesWon is int && data.gamesWon >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidRoom(data) {
+      return isValidRoomCode(data.roomCode) &&
+             data.hostUid is string && data.hostUid.size() >= 1 && data.hostUid.size() <= 128 &&
+             data.status in ['WAITING', 'PLAYING', 'FINISHED'] &&
+             data.playerCount in [2, 4, 6] &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 6 &&
+             (data.memberUids.size() == 0 || data.memberUids[0] is string) &&
+             data.seats is list && data.seats.size() == data.playerCount &&
+             (data.seats.size() == 0 || data.seats[0] is map) &&
+             data.currentTurnSeat is int && data.currentTurnSeat >= 0 && data.currentTurnSeat < data.playerCount &&
+             data.diceValue is int && data.diceValue >= 0 && data.diceValue <= 6 &&
+             data.rolled is bool &&
+             data.consecutiveSixes is int && data.consecutiveSixes >= 0 && data.consecutiveSixes <= 3 &&
+             data.turnStartedAt is timestamp && data.turnStartedAt <= request.time &&
+             data.turnTimeoutSeconds is int && data.turnTimeoutSeconds == 15 &&
+             data.lastAction is string && data.lastAction.size() <= 200 &&
+             data.finishedCount is int && data.finishedCount >= 0 && data.finishedCount <= data.playerCount &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidChatMessage(data) {
+      return isValidRoomCode(data.roomId) &&
+             data.senderUid is string && data.senderUid.size() >= 1 && data.senderUid.size() <= 128 &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 40 &&
+             data.senderColor in ['RED', 'GREEN', 'YELLOW', 'BLUE', 'PURPLE', 'ORANGE'] &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 300 &&
+             data.kind in ['TEXT', 'EMOJI', 'QUICK'] &&
+             data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 6 &&
+             (data.memberUids.size() == 0 || data.memberUids[0] is string) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    // 1. User profiles (strictly owner-isolated)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'gamesPlayed', 'gamesWon', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'photoUrl', 'gamesPlayed', 'gamesWon', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'gamesPlayed', 'gamesWon', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // 2. Multiplayer Ludo rooms (keyed by 6-digit roomCode)
+    match /rooms/{roomId} {
+      allow get: if isSignedIn() && isValidRoomCode(roomId);
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidRoomCode(roomId) &&
+                       incoming().roomCode == roomId &&
+                       incoming().hostUid == request.auth.uid &&
+                       incoming().status == 'WAITING' &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().memberUids.size() == 1 &&
+                       incoming().keys().hasAll([
+                         'roomCode', 'hostUid', 'status', 'playerCount', 'memberUids',
+                         'seats', 'currentTurnSeat', 'diceValue', 'rolled', 'consecutiveSixes',
+                         'turnStartedAt', 'turnTimeoutSeconds', 'lastAction', 'finishedCount',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'roomCode', 'hostUid', 'status', 'playerCount', 'memberUids',
+                         'seats', 'currentTurnSeat', 'diceValue', 'rolled', 'consecutiveSixes',
+                         'turnStartedAt', 'turnTimeoutSeconds', 'lastAction', 'finishedCount',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidRoom(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidRoomCode(roomId) &&
+                       isValidRoom(incoming()) &&
+                       existing().status != 'FINISHED' &&
+                       incoming().roomCode == existing().roomCode &&
+                       incoming().hostUid == existing().hostUid &&
+                       incoming().playerCount == existing().playerCount &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action 1: Player joins a WAITING room
+                         (
+                           existing().status == 'WAITING' &&
+                           !(request.auth.uid in existing().memberUids) &&
+                           request.auth.uid in incoming().memberUids &&
+                           incoming().memberUids.size() == existing().memberUids.size() + 1 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'seats', 'lastAction', 'updatedAt'])
+                         ) ||
+                         // Action 2: Host updates lobby seats or starts game
+                         (
+                           existing().status == 'WAITING' &&
+                           existing().hostUid == request.auth.uid &&
+                           incoming().status in ['WAITING', 'PLAYING'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'seats', 'status', 'currentTurnSeat', 'diceValue', 'rolled',
+                             'consecutiveSixes', 'turnStartedAt', 'lastAction', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 3: Room member performs gameplay action (roll, move, timeout/AI takeover, reconnect)
+                         (
+                           existing().status == 'PLAYING' &&
+                           request.auth.uid in existing().memberUids &&
+                           incoming().memberUids == existing().memberUids &&
+                           incoming().status in ['PLAYING', 'FINISHED'] &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'seats', 'status', 'currentTurnSeat', 'diceValue', 'rolled',
+                             'consecutiveSixes', 'turnStartedAt', 'lastAction', 'finishedCount', 'updatedAt'
+                           ])
+                         ) ||
+                         // Action 4: Member leaves a WAITING room
+                         (
+                           existing().status == 'WAITING' &&
+                           request.auth.uid in existing().memberUids &&
+                           !(request.auth.uid in incoming().memberUids) &&
+                           incoming().memberUids.size() == existing().memberUids.size() - 1 &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'seats', 'lastAction', 'updatedAt'])
+                         )
+                       );
+
+      allow delete: if isSignedIn() &&
+                       isValidRoomCode(roomId) &&
+                       existing().hostUid == request.auth.uid &&
+                       existing().status == 'WAITING';
+
+      // 3. Live room chat messages
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidRoomCode(roomId) && isValidId(messageId) &&
+                      request.auth.uid in resource.data.memberUids;
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidRoomCode(roomId) &&
+                         isValidId(messageId) &&
+                         incoming().roomId == roomId &&
+                         incoming().senderUid == request.auth.uid &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().keys().hasAll([
+                           'roomId', 'senderUid', 'senderName', 'senderColor',
+                           'text', 'kind', 'memberUids', 'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'roomId', 'senderUid', 'senderName', 'senderColor',
+                           'text', 'kind', 'memberUids', 'createdAt'
+                         ]) &&
+                         isValidChatMessage(incoming()) &&
+                         request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
+
+        allow update, delete: if false;
+      }
+    }
+  }
+}

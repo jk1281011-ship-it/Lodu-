@@ -1,0 +1,6 @@
+{
+  "name": "Ludo Royale",
+  "description": "Multiplayer Ludo board game with 2/4/6-player boards, AI opponents, local pass-and-play, online rooms, and live chat.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

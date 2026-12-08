@@ -1,0 +1,202 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Player profile and match statistics scoped strictly to the authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID matching the document ID."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional Google avatar URL."
+        },
+        "gamesPlayed": {
+          "type": "integer",
+          "description": "Total matches played."
+        },
+        "gamesWon": {
+          "type": "integer",
+          "description": "Total first-place finishes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of profile creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": ["userId", "displayName", "gamesPlayed", "gamesWon", "createdAt", "updatedAt"]
+    },
+    "LudoRoom": {
+      "title": "LudoRoom",
+      "description": "Online multiplayer Ludo room keyed by 6-digit roomCode.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "description": "6-digit numeric room code matching the document ID."
+        },
+        "hostUid": {
+          "type": "string",
+          "description": "UID of the room creator."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["WAITING", "PLAYING", "FINISHED"],
+          "description": "Current room lifecycle state."
+        },
+        "playerCount": {
+          "type": "integer",
+          "enum": [2, 4, 6],
+          "description": "Board capacity: 2 or 4 (classic cross) or 6 (hexagon board)."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "List of authenticated player UIDs in the room (max 6)."
+        },
+        "seats": {
+          "type": "array",
+          "description": "List of seat maps containing seatIndex, color, uid, name, bot, difficulty, aiTakeover, connected, lastSeenMs, tokens, and rank."
+        },
+        "currentTurnSeat": {
+          "type": "integer",
+          "description": "Index of the active seat whose turn it is."
+        },
+        "diceValue": {
+          "type": "integer",
+          "description": "Current dice face (1..6), or 0 before rolling."
+        },
+        "rolled": {
+          "type": "boolean",
+          "description": "Whether the active seat has already rolled for this sub-turn."
+        },
+        "consecutiveSixes": {
+          "type": "integer",
+          "description": "Number of consecutive sixes rolled in the current turn (0..3)."
+        },
+        "turnStartedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the current turn started (FieldValue.serverTimestamp())."
+        },
+        "turnTimeoutSeconds": {
+          "type": "integer",
+          "description": "Turn timer duration in seconds (15)."
+        },
+        "lastAction": {
+          "type": "string",
+          "description": "Human-readable description of the latest game event."
+        },
+        "finishedCount": {
+          "type": "integer",
+          "description": "Count of players who have moved all 4 tokens home."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of room creation (FieldValue.serverTimestamp())."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "roomCode",
+        "hostUid",
+        "status",
+        "playerCount",
+        "memberUids",
+        "seats",
+        "currentTurnSeat",
+        "diceValue",
+        "rolled",
+        "consecutiveSixes",
+        "turnStartedAt",
+        "turnTimeoutSeconds",
+        "lastAction",
+        "finishedCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "In-room live chat message or quick reaction with denormalized memberUids.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "description": "Parent 6-digit room code."
+        },
+        "senderUid": {
+          "type": "string",
+          "description": "Authenticated sender UID."
+        },
+        "senderName": {
+          "type": "string",
+          "description": "Sender display name."
+        },
+        "senderColor": {
+          "type": "string",
+          "enum": ["RED", "GREEN", "YELLOW", "BLUE", "PURPLE", "ORANGE"],
+          "description": "Sender Ludo token color."
+        },
+        "text": {
+          "type": "string",
+          "description": "Chat text, emoji, or quick message."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["TEXT", "EMOJI", "QUICK"],
+          "description": "Message category."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "Denormalized room member UIDs for fast subcollection security evaluation."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when message was sent (FieldValue.serverTimestamp())."
+        }
+      },
+      "required": [
+        "roomId",
+        "senderUid",
+        "senderName",
+        "senderColor",
+        "text",
+        "kind",
+        "memberUids",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user profile and game statistics isolated by userId."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/LudoRoom" },
+      "description": "Multiplayer Ludo rooms indexed by 6-digit room code."
+    },
+    "/rooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time chat messages scoped to room members."
+    }
+  }
+}
